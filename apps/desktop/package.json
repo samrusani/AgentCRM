@@ -11,8 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "start": "npm run build && electron .",
-    "pack": "npm run build && electron-builder --dir",
-    "postinstall": "electron-builder install-app-deps"
+    "pack": "npm run build && electron-builder --dir"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3"
@@ -27,6 +26,7 @@
   },
   "build": {
     "appId": "dev.agentcrm.desktop",
+    "npmRebuild": false,
     "productName": "AgentCRM",
     "directories": { "output": "release" },
     "files": ["dist/**/*", "package.json"],
