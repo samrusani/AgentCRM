@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, isVersionConflict } from '../api/client';
-import type { Claim, Lifecycle, PersonInteraction } from '../api/types';
-import { useCreateOrganization, useOrganization, usePatchOrganization, usePatchPerson, usePerson } from '../api/hooks';
+import type { Claim, Lifecycle, PersonDetail, PersonInteraction } from '../api/types';
+import {
+  useCreateOpportunity,
+  useCreateOrganization,
+  useOrganization,
+  usePatchOrganization,
+  usePatchPerson,
+  usePerson,
+  usePipelines,
+} from '../api/hooks';
 import { ErrorState, Loading, Sheet, errorMessage } from '../components/common';
 import { AttributeRows } from '../components/attributes';
 import { TaskRow } from '../components/TaskRow';
@@ -47,6 +55,75 @@ function NewOpportunityAction({ onClick }: { onClick: () => void }) {
     <button type="button" className="btn btn--quiet" onClick={onClick} aria-haspopup="dialog">
       New opportunity
     </button>
+  );
+}
+
+// One line control above a person's deal list: puts the person in the first stage of a chosen pipeline. The sheet
+// stays open, and the create refetches the person so the new deal shows in the list below.
+function AddToFunnel({ person, name }: { person: PersonDetail; name: string }) {
+  const pipelines = usePipelines();
+  const create = useCreateOpportunity();
+  const [chosenId, setChosenId] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const listed = (pipelines.data ?? []).filter((pipeline) => pipeline.stages.length > 0);
+  if (listed.length === 0) return null;
+
+  const hasOpenDeal = (pipelineId: string) =>
+    person.opportunities.some((deal) => deal.status === 'open' && deal.pipelineId === pipelineId);
+  // The computed default applies only until the user chooses.
+  const preselected = listed.find((pipeline) => !hasOpenDeal(pipeline.id)) ?? listed[0];
+  const chosen = listed.find((pipeline) => pipeline.id === chosenId) ?? preselected;
+  const alreadyIn = hasOpenDeal(chosen.id);
+  const firstStage = [...chosen.stages].sort((a, b) => a.seq - b.seq)[0];
+
+  const add = async () => {
+    if (create.isPending || alreadyIn) return;
+    setProblem(null);
+    try {
+      await create.mutateAsync({
+        // First and last names reach 100 characters each, so the joined name can exceed the 200 character deal name limit.
+        name: name.slice(0, 200),
+        stageId: firstStage.id,
+        personId: person.id,
+        ...(person.organizationId ? { organizationId: person.organizationId } : {}),
+        currency: 'USD',
+      });
+    } catch (error) {
+      setProblem(`${errorMessage(error)} The deal was not added. Try again.`);
+    }
+  };
+
+  return (
+    <>
+      <div className="funnel-row">
+        <label className="sr-only" htmlFor="add-to-funnel-pipeline">
+          Pipeline
+        </label>
+        <select
+          id="add-to-funnel-pipeline"
+          className="input input--select"
+          value={chosen.id}
+          disabled={create.isPending}
+          onChange={(event) => setChosenId(event.target.value)}
+        >
+          {listed.map((pipeline) => (
+            <option key={pipeline.id} value={pipeline.id}>
+              {pipeline.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn" disabled={create.isPending || alreadyIn} onClick={() => void add()}>
+          {create.isPending ? 'Adding...' : 'Add to lead funnel'}
+        </button>
+      </div>
+      {alreadyIn ? <p className="muted">Already in this funnel.</p> : null}
+      {problem ? (
+        <p className="muted" role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -577,6 +654,8 @@ export function PersonSheet({
           </SheetSection>
 
           <SheetSection title="Opportunities" headerItems={<NewOpportunityAction onClick={() => setCreatingOpportunity(true)} />}>
+            {/* Keyed so the pipeline choice and any failure line never carry over to another person on the same mounted sheet. */}
+            <AddToFunnel key={id} person={person} name={name} />
             <OpportunityList opportunities={person.opportunities} />
           </SheetSection>
 

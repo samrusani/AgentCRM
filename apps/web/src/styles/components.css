@@ -1385,6 +1385,15 @@ textarea.input {
   flex: 1;
   min-width: 0;
 }
+.funnel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.funnel-row .input {
+  flex: 1;
+  min-width: 0;
+}
 .connector__use {
   display: flex;
   flex-direction: column;
