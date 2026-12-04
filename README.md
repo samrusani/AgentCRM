@@ -4,7 +4,7 @@
 
 **The CRM that people and AI agents operate together.**
 
-<img src="https://img.shields.io/badge/license-Apache--2.0-15685b?style=flat" alt="License Apache-2.0"> <img src="https://img.shields.io/badge/node-%3E%3D22-15685b?style=flat" alt="Node 22 or newer"> <img src="https://img.shields.io/badge/tests-4802-15685b?style=flat" alt="4802 tests">
+<img src="https://img.shields.io/badge/license-Apache--2.0-15685b?style=flat" alt="License Apache-2.0"> <img src="https://img.shields.io/badge/node-%3E%3D22-15685b?style=flat" alt="Node 22 or newer"> <img src="https://img.shields.io/badge/tests-4878-15685b?style=flat" alt="4878 tests">
 
 [Quick start](#quick-start) · [What works](#what-works-today) · [Architecture docs](docs/architecture.md)
 
@@ -95,7 +95,7 @@ The client spawns the MCP server as a child process per session and it dies with
 
 ## What works today
 
-Every row below is backed by tests: 4,802 across the server (3,090), the web app (1,338), and the browser extension (374), plus 7 on the desktop shell's helpers. "Verified against stubbed APIs" means the tests run against a fake provider, not live servers.
+Every row below is backed by tests: 4,878 across the server (3,090), the web app (1,368), and the browser extension (420), plus 7 on the desktop shell's helpers. "Verified against stubbed APIs" means the tests run against a fake provider, not live servers.
 
 ### Core CRM
 
@@ -144,7 +144,7 @@ Every row below is backed by tests: 4,802 across the server (3,090), the web app
 | Mailbox scan: stage the people you already correspond with from mail synced to this computer, with message counts for judging each row; nothing is fetched or billed, every scan waits for your review whatever the auto accept setting, correspondents who wrote to you arrive as relationships (with a review hint saying how many tasks your promotion automations would create), and every person with linked mail shows when you last heard from them and last wrote to them | Working, verified against stored mail fixtures; needs a connected mail provider |
 | Browser extension: one click capture of the LinkedIn or X profile you are viewing, with the button sitting next to the profile name and showing In CRM when the person is already saved; token guarded, nothing leaves your machine | Working; load unpacked from apps/extension, generate the token in Settings |
 | Capture panel: after a capture, or a click on In CRM, a small panel on the profile page shows what was saved and takes notes straight into the CRM, so you never leave the tab | Working |
-| Recapture fill-in: capturing someone already saved fills the fields their record is missing (open Contact info first for email and phone) and never changes a field that has anything | Working |
+| Recapture fill-in: capturing someone already saved fills the fields their record is missing (open the Contact info popup once on the profile, then capture: the popup is modal, so the capture button remembers what it showed) and never changes a field that has anything | Working |
 | Contact fields: phone and website on people and organizations, backfilled from earlier captures, editable everywhere fields are, with a Website column in the organizations table; organizations also take a Crunchbase page link, stored in its canonical form and shown as a link on the sheet, and people take a calendar link (Calendly, cal.com, or any scheduling page), validated like a website | Working |
 
 ### Email and follow-ups
@@ -169,7 +169,7 @@ Close the desktop app, API server, and MCP sessions using the database, then run
 
 ### What the browser extension does
 
-The extension adds a small icon button at the end of the profile name line on LinkedIn and X. If LinkedIn's Contact info popup is open when you click, it also captures the email and phone. People already in your CRM show a hollow In CRM state.
+The extension adds a small icon button at the end of the profile name line on LinkedIn and X. Open LinkedIn's Contact info popup once and the capture also gets the email, phone, and website, even after you close the popup (it is modal, so the button cannot be clicked while it is open). People already in your CRM show a hollow In CRM state.
 
 ## Under the hood
 

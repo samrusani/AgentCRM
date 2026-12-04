@@ -66,7 +66,7 @@ export function findContactInfoOverlay(doc: Document): Element | null {
 }
 
 /** The id of `/in/<id>/overlay/contact-info/` for a pathname, lowercased and percent decoded, or null on any other path. */
-function overlayPathId(pathname: string): string | null {
+export function overlayPathId(pathname: string): string | null {
   let path = pathname;
   try {
     path = decodeURIComponent(pathname);

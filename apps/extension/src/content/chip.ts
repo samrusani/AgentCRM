@@ -89,6 +89,10 @@ export interface ChipConfig {
   profileKey(url: URL): string | null;
   /** Builds the request body. Must not throw; the extractors guarantee a name. */
   build(doc: Document, url: URL): CapturePayload;
+  /** Runs on every poll tick and popstate check while the context is alive. Must not throw. */
+  onTick?(doc: Document, url: URL): void;
+  /** Runs once when the instance tears down because the extension context died. */
+  onTeardown?(): void;
 }
 
 function send<T>(request: ExtensionRequest): Promise<T | undefined> {
@@ -361,7 +365,17 @@ export function startChip(config: ChipConfig): void {
       timer = undefined;
       closePanel();
       unmount();
+      try {
+        config.onTeardown?.();
+      } catch {
+        // Teardown must finish.
+      }
       return;
+    }
+    try {
+      config.onTick?.(document, new URL(location.href));
+    } catch {
+      // A failed read never blocks the chip.
     }
     sweepForeignHosts();
     const key = currentKey();

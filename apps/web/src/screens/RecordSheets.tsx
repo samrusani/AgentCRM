@@ -448,7 +448,7 @@ export function PersonSheet({
                 />
               </FieldRow>
               <FieldRow label="Email" claims={claimsForField(person.claims, 'email')} openClaim={openClaim} onToggleClaim={toggleClaim}>
-                <span className={person.email ? '' : 'muted'}>{person.email || 'Not set'}</span>
+                <EditableValue label="Email" field="email" value={person.email ?? null} save={saveField('email')} onReload={() => query.refetch()} />
               </FieldRow>
               <FieldRow label="Location" claims={claimsForField(person.claims, 'location')} openClaim={openClaim} onToggleClaim={toggleClaim}>
                 <EditableValue label="Location" field="location" value={person.location} save={saveField('location')} onReload={() => query.refetch()} />

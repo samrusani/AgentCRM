@@ -281,3 +281,37 @@ describe('document.title layer', () => {
     expect(extractLinkedinProfile(titled('Jean - Luc Picard | LinkedIn', '<body></body>'), jane)).toEqual({ name: 'Jean - Luc Picard' });
   });
 });
+
+describe('remembered overlay contact info', () => {
+  const doc = page(liveProfileHtml());
+  const info = { email: 'a@example.com', phone: '555 010 1234', website: 'https://example.com' };
+
+  it('merges the remembered fields when the ids match, with overlay email over page email', () => {
+    const out = extractLinkedinProfile(doc, url('/in/satya-nadella/'), { remembered: { id: 'satya-nadella', info } });
+    expect(out).toMatchObject(info);
+  });
+
+  it('matches percent encoded and case different spellings of the same id', () => {
+    const remembered = { id: 'jörg-m', info };
+    expect(extractLinkedinProfile(doc, url('/in/J%C3%96RG-M/'), { remembered }).email).toBe('a@example.com');
+    expect(extractLinkedinProfile(doc, url('/in/j%C3%B6rg-m/details/skills/'), { remembered }).phone).toBe('555 010 1234');
+  });
+
+  it('ignores a remembered entry for another profile', () => {
+    const out = extractLinkedinProfile(doc, url('/in/someone-else/'), { remembered: { id: 'satya-nadella', info } });
+    expect(out).not.toHaveProperty('email');
+    expect(out).not.toHaveProperty('phone');
+    expect(out).not.toHaveProperty('website');
+  });
+
+  it('an empty remembered read yields no contact fields', () => {
+    const out = extractLinkedinProfile(doc, url('/in/satya-nadella/'), { remembered: { id: 'satya-nadella', info: {} } });
+    expect(out).not.toHaveProperty('phone');
+    expect(out).not.toHaveProperty('website');
+  });
+
+  it('is not used when details are off', () => {
+    const out = extractLinkedinProfile(doc, url('/in/satya-nadella/'), { details: false, remembered: { id: 'satya-nadella', info } });
+    expect(out).not.toHaveProperty('phone');
+  });
+});

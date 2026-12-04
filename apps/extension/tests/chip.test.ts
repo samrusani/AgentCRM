@@ -538,6 +538,132 @@ describe('linkedin live structure end to end', () => {
   });
 });
 
+describe('remembered contact info overlay', () => {
+  const ID = '/in/satya-nadella/';
+  const OVERLAY_PATH = '/in/satya-nadella/overlay/contact-info/';
+  const withOverlay = (options = {}) => liveProfileHtml({ after: CAPTION_DIALOG + GHOST_OVERLAY + overlayHtml(options) });
+  const closeOverlay = (h: Harness) => {
+    document.querySelector('.djeOverlay')?.remove();
+    h.navigate(ID);
+  };
+  const capture = async (h: Harness) => {
+    h.button()!.click();
+    await h.settle(0);
+    return h.sent('capture').at(-1)!.payload;
+  };
+  let restore: () => void;
+  beforeEach(() => {
+    restore = stubLayout();
+  });
+  afterEach(() => restore());
+
+  it('the poll remembers the open overlay and a capture after it closed carries the fields', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay(), reply(NOT_IN_CRM));
+    await h.settle(900);
+    closeOverlay(h);
+    await h.settle(900);
+    expect(await capture(h)).toMatchObject({ email: 'satya@example.com', phone: '555 010 1234', website: 'https://snscratchpad.com' });
+  });
+
+  it('does not remember while the overlay address is set but no visible container exists', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, liveProfileHtml({ after: GHOST_OVERLAY }), reply(NOT_IN_CRM));
+    await h.settle(900);
+    h.navigate(ID);
+    await h.settle(900);
+    expect(await capture(h)).not.toHaveProperty('email');
+  });
+
+  it('does not remember when the container exists but the address is not the overlay path', async () => {
+    const h = await boot('linkedin', ID, withOverlay(), reply(NOT_IN_CRM));
+    await h.settle(900);
+    document.querySelector('.djeOverlay')?.remove();
+    await h.settle(900);
+    expect(await capture(h)).not.toHaveProperty('phone');
+  });
+
+  it('a remembered entry for profile A is not used on profile B', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay(), reply(NOT_IN_CRM));
+    await h.settle(900);
+    closeOverlay(h);
+    h.navigate('/in/other-person/');
+    await h.settle(900);
+    h.navigate(ID);
+    await h.settle(900);
+    const payload = await capture(h);
+    expect(payload).not.toHaveProperty('email');
+    expect(payload).not.toHaveProperty('phone');
+    expect(payload).not.toHaveProperty('website');
+  });
+
+  it('leaving profile pages clears the memory', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay(), reply(NOT_IN_CRM));
+    await h.settle(900);
+    closeOverlay(h);
+    h.navigate('/feed/');
+    await h.settle(900);
+    h.navigate(ID);
+    await h.settle(900);
+    expect(await capture(h)).not.toHaveProperty('phone');
+  });
+
+  it('an empty read from an open overlay is remembered and yields no contact fields', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay({ email: null, phone: null, website: null }), reply(NOT_IN_CRM));
+    await h.settle(900);
+    closeOverlay(h);
+    await h.settle(900);
+    const payload = await capture(h);
+    expect(payload).not.toHaveProperty('email');
+    expect(payload).not.toHaveProperty('phone');
+    expect(payload).not.toHaveProperty('website');
+  });
+
+  it('the last open overlay wins, even when it is empty', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay(), reply(NOT_IN_CRM));
+    await h.settle(900);
+    document.querySelector('.djeOverlay')!.outerHTML = overlayHtml({ email: null, phone: null, website: null });
+    await h.settle(900);
+    closeOverlay(h);
+    await h.settle(900);
+    expect(await capture(h)).not.toHaveProperty('phone');
+  });
+
+  it('the live overlay wins when it is open at click time', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay({ phone: '555 000 0000' }), reply(NOT_IN_CRM));
+    await h.settle(900);
+    document.querySelector('.djeOverlay')!.outerHTML = overlayHtml({ phone: '555 111 2222' });
+    expect(await capture(h)).toMatchObject({ phone: '555 111 2222' });
+  });
+
+  it('matches percent encoded and case different spellings of the same id', async () => {
+    const id = 'J%C3%96rg-M';
+    const h = await boot(
+      'linkedin',
+      `/in/${id}/overlay/contact-info/`,
+      liveProfileHtml({ after: overlayHtml({ id: 'jörg-m' }) }),
+      reply(NOT_IN_CRM),
+    );
+    await h.settle(900);
+    document.querySelector('.djeOverlay')?.remove();
+    h.navigate('/in/j%C3%B6rg-m/');
+    await h.settle(900);
+    expect(await capture(h)).toMatchObject({ email: 'satya@example.com' });
+  });
+
+  it('teardown clears the memory', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay(), reply(NOT_IN_CRM));
+    await h.settle(900);
+    const button = h.button()!;
+    closeOverlay(h);
+    vi.stubGlobal('chrome', { runtime: { sendMessage: h.sendMessage, id: undefined } });
+    await h.settle(900);
+    expect(h.hosts()).toHaveLength(0);
+    vi.stubGlobal('chrome', { runtime: { sendMessage: h.sendMessage, id: 'ext' } });
+    button.click();
+    await h.settle(0);
+    expect(h.sent('capture').at(-1)!.payload).not.toHaveProperty('phone');
+  });
+});
+
 describe('orphaned content script and exclusive mount', () => {
   const PAGE = '<body><div id="row"><h1>Jane Doe</h1></div></body>';
 

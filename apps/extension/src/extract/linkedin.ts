@@ -1,5 +1,5 @@
 import { attempt, cleanText, compact, textLines, validEmail } from './common';
-import { parseContactInfo } from './contactInfo';
+import { parseContactInfo, type ContactInfo } from './contactInfo';
 
 export interface LinkedinProfile {
   name: string;
@@ -25,6 +25,24 @@ export function isProfilePath(pathname: string): string | null {
   }
   const match = /^\/in\/([^/]+)\/?/.exec(decoded);
   return match && match[1] ? match[1] : null;
+}
+
+/** The contact info the content script remembered from an overlay it saw open, with the profile id the overlay named. */
+export interface RememberedContactInfo {
+  id: string;
+  info: ContactInfo;
+}
+
+/** The profile id of any `/in/<id>` path, percent decoded and lowercased like the overlay parser's id, or null. */
+export function profileIdKey(pathname: string): string | null {
+  return isProfilePath(pathname)?.toLowerCase() ?? null;
+}
+
+/** The remembered fields when their id equals the address bar's profile id, else undefined. */
+function rememberedFor(remembered: RememberedContactInfo | null | undefined, url: URL): ContactInfo | undefined {
+  if (!remembered) return undefined;
+  const current = profileIdKey(url.pathname);
+  return current !== null && current === remembered.id ? remembered.info : undefined;
 }
 
 /** The guaranteed floor: the profile id with dashes and dots turned into spaces. */
@@ -274,7 +292,11 @@ export function parseTopCard(doc: Document, heading: Element): { headline?: stri
  * ones and its phone is added. `details: false` skips the text line and overlay reads (the placement poll only
  * needs the name). Never throws.
  */
-export function extractLinkedinProfile(doc: Document, url: URL, options: { details?: boolean } = {}): LinkedinProfile {
+export function extractLinkedinProfile(
+  doc: Document,
+  url: URL,
+  options: { details?: boolean; remembered?: RememberedContactInfo | null } = {},
+): LinkedinProfile {
   const details = options.details !== false;
   const id = isProfilePath(url.pathname);
   // Both sites swap pages in place, so the head can still describe the previous profile. A head that names a
@@ -305,7 +327,9 @@ export function extractLinkedinProfile(doc: Document, url: URL, options: { detai
   }
   const pick = <K extends keyof Layer>(key: K): Layer[K] => layers.map((layer) => layer[key]).find((v) => v !== undefined);
   const name = pick('name') ?? (id ? nameFromId(id) : 'Unknown');
-  const overlay = details ? (attempt(() => parseContactInfo(doc, url)) ?? {}) : {};
+  const live = details ? (attempt(() => parseContactInfo(doc, url)) ?? {}) : {};
+  // The live read stays first. Only when it read nothing is the remembered overlay used, and only for the same profile.
+  const overlay = details && Object.keys(live).length === 0 ? (rememberedFor(options.remembered, url) ?? live) : live;
   return compact({
     name,
     headline: pick('headline'),
