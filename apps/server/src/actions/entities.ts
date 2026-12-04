@@ -56,7 +56,7 @@ export const birthdayMessage = 'Birthday must be YYYY-MM-DD or MM-DD.';
 // A birthday is YYYY-MM-DD or MM-DD (the year is optional because people often share the day without it). The shape is
 // a regex; the calendar check follows. With no year, February 29 is allowed. With a year, it must be a real date, so
 // 2023-02-29 is refused. Null or an empty string clears the value.
-const birthdayField = z
+export const birthdayField = z
   .string()
   .trim()
   .max(20)

@@ -10,7 +10,9 @@ import {
   acceptOrganizationEnrichmentSuggestion,
   addSuppression,
   bearerToken,
+  captureFunnel,
   captureNote,
+  listCapturePipelines,
   capturePerson,
   lookupCapture,
   configureAgentmailConnector,
@@ -254,6 +256,14 @@ export function registerRoutes(app: FastifyInstance, options: AppOptions): void 
   );
   app.post('/api/capture/note', { onRequest: captureGuard }, async (request, reply) => {
     const result = captureNote(context(), request.body);
+    reply.status(201);
+    return result;
+  });
+  app.get('/api/capture/pipelines', { onRequest: captureGuard }, async () =>
+    listCapturePipelines({ db, workspaceId: workspaceId() }),
+  );
+  app.post('/api/capture/funnel', { onRequest: captureGuard }, async (request, reply) => {
+    const result = captureFunnel(context(), request.body);
     reply.status(201);
     return result;
   });

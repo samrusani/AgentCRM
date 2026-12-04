@@ -4,6 +4,8 @@ export interface ContactInfo {
   email?: string;
   phone?: string;
   website?: string;
+  /** The server's person birthday shape: `MM-DD`, or `YYYY-MM-DD` when the overlay showed a year. */
+  birthday?: string;
 }
 
 const MAX_PHONE = 40;
@@ -136,8 +138,33 @@ function websiteOf(lines: string[]): string | undefined {
   return cleanText(scheme ? text : `https://${text}`, MAX_WEBSITE);
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTH_LENGTHS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const MONTH_NAMES = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const BIRTHDAY = new RegExp(`^(?:(\\d{4})[ ,]+)?${MONTH_NAMES}\\.?\\s+(\\d{1,2})(?:,?\\s+(\\d{4}))?$`, 'i');
+
+function birthdayOf(lines: string[]): string | undefined {
+  const value = valueAfter(lines, ['Birthday']);
+  if (value === undefined) return undefined;
+  const match = BIRTHDAY.exec(value.replace(/\s+/g, ' ').trim());
+  if (!match) return undefined;
+  const [, yearBefore, monthName, dayText, yearAfter] = match;
+  if (yearBefore !== undefined && yearAfter !== undefined) return undefined;
+  const month = MONTHS.indexOf(monthName!.slice(0, 3).toLowerCase());
+  const day = Number(dayText);
+  const year = yearBefore ?? yearAfter;
+  if (month < 0 || day < 1) return undefined;
+  // The server's validation reads two digit years as 1900s, so a year below 0100 cannot round trip: drop it.
+  if (year !== undefined && Number(year) < 100) return undefined;
+  const leap = year === undefined || (Number(year) % 4 === 0 && (Number(year) % 100 !== 0 || Number(year) % 400 === 0));
+  const longest = month === 1 && !leap ? 28 : MONTH_LENGTHS[month]!;
+  if (day > longest) return undefined;
+  const pair = `${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return year === undefined ? pair : `${year}-${pair}`;
+}
+
 /**
- * Reads the contact info overlay when it is open: email, phone, and website. Pure over the document and read only
+ * Reads the contact info overlay when it is open: email, phone, website, and birthday. Pure over the document and read only
  * (it never clicks, focuses, or navigates, so the capture can not open the overlay). "Open" requires both signals:
  * the address bar (`url`, a URL or `location`) is on `/in/<id>/overlay/contact-info/` and a visible container headed "Contact info"
  * exists. Returns an empty object otherwise, and when the container names a different profile than the address bar
@@ -153,7 +180,7 @@ export function parseContactInfo(doc: Document, url?: { pathname: string } | nul
       const lines = textLines(container);
       const named = overlayProfileId(lines);
       if (named !== null && named !== ownId) return {};
-      return compact({ email: emailOf(container, lines), phone: phoneOf(lines), website: websiteOf(lines) });
+      return compact({ email: emailOf(container, lines), phone: phoneOf(lines), website: websiteOf(lines), birthday: birthdayOf(lines) });
     }) ?? {}
   );
 }

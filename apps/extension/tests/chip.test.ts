@@ -565,6 +565,20 @@ describe('remembered contact info overlay', () => {
     expect(await capture(h)).toMatchObject({ email: 'satya@example.com', phone: '555 010 1234', website: 'https://snscratchpad.com' });
   });
 
+  it('the birthday is in the payload live and after the overlay closed', async () => {
+    const live = await boot('linkedin', OVERLAY_PATH, withOverlay({ birthday: 'March 3' }), reply(NOT_IN_CRM));
+    await live.settle(0);
+    expect(await capture(live)).toMatchObject({ birthday: '03-03' });
+  });
+
+  it('a remembered birthday reaches a capture after the overlay closed', async () => {
+    const h = await boot('linkedin', OVERLAY_PATH, withOverlay({ birthday: 'Mar 3, 1985' }), reply(NOT_IN_CRM));
+    await h.settle(900);
+    closeOverlay(h);
+    await h.settle(900);
+    expect(await capture(h)).toMatchObject({ birthday: '1985-03-03' });
+  });
+
   it('does not remember while the overlay address is set but no visible container exists', async () => {
     const h = await boot('linkedin', OVERLAY_PATH, liveProfileHtml({ after: GHOST_OVERLAY }), reply(NOT_IN_CRM));
     await h.settle(900);

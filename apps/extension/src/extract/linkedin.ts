@@ -11,6 +11,8 @@ export interface LinkedinProfile {
   phone?: string;
   /** From the contact info overlay only. */
   website?: string;
+  /** From the contact info overlay only: `MM-DD` or `YYYY-MM-DD`. */
+  birthday?: string;
 }
 
 type Layer = Partial<LinkedinProfile>;
@@ -338,6 +340,7 @@ export function extractLinkedinProfile(
     email: overlay.email ?? pick('email'),
     phone: overlay.phone,
     website: overlay.website,
+    birthday: overlay.birthday,
   });
 }
 

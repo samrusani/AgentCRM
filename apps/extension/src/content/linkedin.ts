@@ -44,6 +44,7 @@ startChip({
       email: profile.email,
       phone: profile.phone,
       website: profile.website,
+      birthday: profile.birthday,
     });
   },
 });

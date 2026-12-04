@@ -310,6 +310,12 @@ describe('remembered overlay contact info', () => {
     expect(out).not.toHaveProperty('website');
   });
 
+  it('merges a remembered birthday and ignores it for another profile', () => {
+    const withBirthday = { id: 'satya-nadella', info: { ...info, birthday: '1985-03-03' } };
+    expect(extractLinkedinProfile(doc, url('/in/satya-nadella/'), { remembered: withBirthday }).birthday).toBe('1985-03-03');
+    expect(extractLinkedinProfile(doc, url('/in/someone-else/'), { remembered: withBirthday })).not.toHaveProperty('birthday');
+  });
+
   it('is not used when details are off', () => {
     const out = extractLinkedinProfile(doc, url('/in/satya-nadella/'), { details: false, remembered: { id: 'satya-nadella', info } });
     expect(out).not.toHaveProperty('phone');

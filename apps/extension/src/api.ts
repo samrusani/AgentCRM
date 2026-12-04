@@ -1,5 +1,15 @@
 import { CONFIG_MESSAGE, DEFAULT_BASE_URL } from './messages';
-import type { CapturePayload, CaptureResponse, LookupPayload, LookupResponse, NotePayload, NoteResponse } from './messages';
+import type {
+  CapturePayload,
+  CaptureResponse,
+  FunnelPayload,
+  FunnelResponse,
+  LookupPayload,
+  LookupResponse,
+  NotePayload,
+  NoteResponse,
+  PipelinesResponse,
+} from './messages';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -129,6 +139,68 @@ export async function sendNote(
     try {
       const body = (await res.json()) as { person?: { name?: unknown } };
       return { ok: true, personName: typeof body.person?.name === 'string' ? body.person.name : '' };
+    } catch {
+      return { ok: false, code: 'http', message: 'The server sent a reply the extension could not read.' };
+    }
+  }
+  return readError(res);
+}
+
+/** The pipeline list for the capture panel's funnel select. Never throws. */
+export async function sendPipelines(
+  settings: { baseUrl?: unknown; token?: unknown },
+  fetchImpl: FetchLike = fetch,
+): Promise<PipelinesResponse> {
+  const token = typeof settings.token === 'string' ? settings.token.trim() : '';
+  if (token === '') return { ok: false, code: 'unconfigured', message: CONFIG_MESSAGE };
+  let res: Response;
+  try {
+    res = await fetchImpl(`${normalizeBaseUrl(settings.baseUrl)}/api/capture/pipelines`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    return { ok: false, code: 'network', message: NETWORK_MESSAGE };
+  }
+  if (res.status === 200) {
+    try {
+      const body = (await res.json()) as { pipelines?: unknown };
+      if (!Array.isArray(body.pipelines)) throw new Error('shape');
+      const pipelines = body.pipelines.flatMap((item: { id?: unknown; name?: unknown } | null) =>
+        typeof item?.id === 'string' && typeof item.name === 'string' ? [{ id: item.id, name: item.name }] : [],
+      );
+      return { ok: true, pipelines };
+    } catch {
+      return { ok: false, code: 'http', message: 'The server sent a reply the extension could not read.' };
+    }
+  }
+  return readError(res);
+}
+
+/** One funnel placement from the capture panel. Never throws. */
+export async function sendFunnel(
+  settings: { baseUrl?: unknown; token?: unknown },
+  payload: FunnelPayload,
+  fetchImpl: FetchLike = fetch,
+): Promise<FunnelResponse> {
+  const token = typeof settings.token === 'string' ? settings.token.trim() : '';
+  if (token === '') return { ok: false, code: 'unconfigured', message: CONFIG_MESSAGE };
+  let res: Response;
+  try {
+    // Only the three fields the endpoint accepts are sent, whatever the caller passed in.
+    const body = { source: payload.source, url: payload.url, pipelineId: payload.pipelineId };
+    res = await postJson(normalizeBaseUrl(settings.baseUrl), '/api/capture/funnel', token, body, fetchImpl);
+  } catch {
+    return { ok: false, code: 'network', message: NETWORK_MESSAGE };
+  }
+  if (res.status === 200 || res.status === 201) {
+    try {
+      const body = (await res.json()) as { person?: { name?: unknown }; pipeline?: { name?: unknown } };
+      return {
+        ok: true,
+        personName: typeof body.person?.name === 'string' ? body.person.name : '',
+        pipelineName: typeof body.pipeline?.name === 'string' ? body.pipeline.name : '',
+      };
     } catch {
       return { ok: false, code: 'http', message: 'The server sent a reply the extension could not read.' };
     }

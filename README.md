@@ -4,7 +4,7 @@
 
 **The CRM that people and AI agents operate together.**
 
-<img src="https://img.shields.io/badge/license-Apache--2.0-15685b?style=flat" alt="License Apache-2.0"> <img src="https://img.shields.io/badge/node-%3E%3D22-15685b?style=flat" alt="Node 22 or newer"> <img src="https://img.shields.io/badge/tests-4910-15685b?style=flat" alt="4910 tests">
+<img src="https://img.shields.io/badge/license-Apache--2.0-15685b?style=flat" alt="License Apache-2.0"> <img src="https://img.shields.io/badge/node-%3E%3D22-15685b?style=flat" alt="Node 22 or newer"> <img src="https://img.shields.io/badge/tests-4989-15685b?style=flat" alt="4989 tests">
 
 [Quick start](#quick-start) · [What works](#what-works-today) · [Architecture docs](docs/architecture.md)
 
@@ -95,7 +95,7 @@ The client spawns the MCP server as a child process per session and it dies with
 
 ## What works today
 
-Every row below is backed by tests: 4,910 across the server (3,090), the web app (1,400), and the browser extension (420), plus 7 on the desktop shell's helpers. "Verified against stubbed APIs" means the tests run against a fake provider, not live servers.
+Every row below is backed by tests: 4,989 across the server (3,109), the web app (1,400), and the browser extension (480), plus 7 on the desktop shell's helpers. "Verified against stubbed APIs" means the tests run against a fake provider, not live servers.
 
 ### Core CRM
 
@@ -169,7 +169,9 @@ Close the desktop app, API server, and MCP sessions using the database, then run
 
 ### What the browser extension does
 
-The extension adds a small icon button at the end of the profile name line on LinkedIn and X. Open LinkedIn's Contact info popup once and the capture also gets the email, phone, and website, even after you close the popup (it is modal, so the button cannot be clicked while it is open). People already in your CRM show a hollow In CRM state.
+The extension adds a small icon button at the end of the profile name line on LinkedIn and X. Open LinkedIn's Contact info popup once and the capture also gets the email, phone, website, and birthday, even after you close the popup (it is modal, so the button cannot be clicked while it is open). People already in your CRM show a hollow In CRM state.
+
+After a capture (or a click on the In CRM button), the confirmation panel does more than take a note: pick a pipeline and click "Add to lead funnel" to drop the person into its first stage without opening the app, and on LinkedIn tick "Contact request sent" to record that as a note in one click. The panel refuses a second deal while an open one sits in the same pipeline.
 
 ## Under the hood
 

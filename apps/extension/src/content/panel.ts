@@ -1,4 +1,4 @@
-import type { CapturePayload, ExtensionRequest, NoteResponse } from '../messages';
+import type { CapturePayload, ExtensionRequest, FunnelResponse, NoteResponse, PipelinesResponse } from '../messages';
 import { buildIcon } from './icon';
 
 // The capture panel: a card in the bottom right corner that confirms what a capture sent and takes a note. It lives
@@ -41,12 +41,33 @@ textarea::placeholder { color: var(--ink-muted); }
   color: var(--on-accent); font: inherit; font-weight: 550; cursor: pointer;
 }
 .save:disabled { opacity: 0.6; cursor: default; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.funnel { margin: 0 0 12px; }
+.frow { display: flex; align-items: center; gap: 8px; }
+select {
+  flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--ink); font: inherit;
+}
+.secondary {
+  flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 550; cursor: pointer;
+}
+.secondary:hover:not(:disabled) { background: var(--bg); }
+.secondary:disabled { opacity: 0.6; cursor: default; }
+.fstatus { min-height: 18px; margin: 6px 0 0; }
+.fstatus[data-tone="success"] { color: var(--accent); }
+.fstatus[data-tone="error"] { color: var(--warn-ink); }
+.contact { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; cursor: pointer; }
+.contact input { margin: 0; accent-color: var(--accent); }
 .status { flex: 1; min-width: 0; min-height: 18px; margin: 0; }
 .status[data-tone="success"] { color: var(--accent); }
 .status[data-tone="error"] { color: var(--warn-ink); }
 .hint.added { margin: 0 0 8px; }
 .hint { margin: 8px 0 0; color: var(--ink-muted); font-size: 12px; }
-button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-color-scheme: dark) {
   .panel { --surface: #191C21; --ink: #E7EAEE; --ink-muted: #959DAB; --line: #262B33; --bg: #121418;
     --accent: #43B39C; --on-accent: #15211E; --warn-ink: #FBBF24; }
@@ -62,6 +83,7 @@ const FIELD_LABELS: Partial<Record<keyof CapturePayload, string>> = {
   website: 'Website',
   email: 'Email',
   phone: 'Phone',
+  birthday: 'Birthday',
 };
 
 // The server's filled-field keys, mapped to the sent payload field that holds the value and the label shown.
@@ -72,6 +94,7 @@ const ADDED_KEYS: Record<string, { field: keyof CapturePayload; label: string }>
   website: { field: 'website', label: 'Website' },
   company: { field: 'company', label: 'Company' },
   phone: { field: 'phone', label: 'Phone' },
+  birthday: { field: 'birthday', label: 'Birthday' },
   profileUrl: { field: 'url', label: 'Profile' },
 };
 
@@ -114,6 +137,16 @@ export function noteErrorText(response: NoteResponse | undefined): string {
   const text = response.message.trim();
   return text === '' ? 'Could not save the note.' : text.slice(0, 200);
 }
+
+export function funnelErrorText(response: FunnelResponse | undefined): string {
+  if (!response) return NO_ANSWER_MESSAGE;
+  if (response.ok) return '';
+  if (response.code === 'unauthorized' || response.code === 'unconfigured') return OPTIONS_MESSAGE;
+  const text = response.message.trim();
+  return text === '' ? 'Could not add to the funnel.' : text.slice(0, 200);
+}
+
+const CONTACT_REQUEST_NOTE = 'Contact request sent on LinkedIn.';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -176,6 +209,17 @@ export function openPanel(options: PanelOptions): PanelHandle {
     if (list.childElementCount > 0) panel.append(el('p', 'hint added', 'Added to the record:'), list);
   }
 
+  // The funnel row is inserted here once the pipeline list arrives, so it sits between the field list and the notes.
+  const slot = el('div');
+  slot.style.display = 'contents';
+  panel.append(slot);
+
+  const contact = el('label', 'contact');
+  const contactBox = el('input');
+  contactBox.type = 'checkbox';
+  contact.append(contactBox, el('span', undefined, 'Contact request sent'));
+  if (options.source === 'linkedin') panel.append(contact);
+
   const box = el('textarea');
   box.rows = 3;
   box.maxLength = 2000;
@@ -201,8 +245,10 @@ export function openPanel(options: PanelOptions): PanelHandle {
     options.onClose?.();
   };
 
+  let contactSent = false;
   const sync = () => {
     save.disabled = saving || box.value.trim() === '';
+    contactBox.disabled = saving || contactSent;
   };
   const setStatus = (text: string, tone: 'success' | 'error' | '') => {
     status.textContent = text;
@@ -219,11 +265,10 @@ export function openPanel(options: PanelOptions): PanelHandle {
     event.stopPropagation();
     close();
   });
-  save.addEventListener('click', async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const note = box.value.trim();
-    if (saving || note === '' || options.currentKey() !== options.profileKey) return;
+  // One note send for both the Save note button and the contact request checkbox. Resolves to the response, or to
+  // null when nothing was sent or the reply no longer belongs to this panel's profile.
+  const sendNoteText = async (note: string): Promise<NoteResponse | undefined | null> => {
+    if (saving || options.currentKey() !== options.profileKey) return null;
     saving = true;
     sync();
     setStatus('Saving.', '');
@@ -234,7 +279,17 @@ export function openPanel(options: PanelOptions): PanelHandle {
     });
     saving = false;
     // Applied only while the address bar still shows the profile the note was written for.
-    if (closed || options.currentKey() !== options.profileKey) return;
+    if (closed || options.currentKey() !== options.profileKey) return null;
+    return response;
+  };
+
+  save.addEventListener('click', async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const note = box.value.trim();
+    if (note === '') return;
+    const response = await sendNoteText(note);
+    if (response === null) return;
     if (response?.ok === true) {
       // Cleared only when the text is still exactly the note that was sent: words typed during a slow save stay.
       if (box.value.trim() === note) box.value = '';
@@ -245,6 +300,94 @@ export function openPanel(options: PanelOptions): PanelHandle {
     }
     setStatus(noteErrorText(response), 'error');
     sync();
+  });
+
+  contactBox.addEventListener('change', async () => {
+    if (!contactBox.checked || contactSent) return;
+    const response = await sendNoteText(CONTACT_REQUEST_NOTE);
+    if (response === null) {
+      if (!saving && !closed) contactBox.checked = false;
+      sync();
+      return;
+    }
+    if (response?.ok === true) {
+      contactSent = true;
+      setStatus(response.personName ? `Saved to ${response.personName}.` : 'Saved.', 'success');
+    } else {
+      contactBox.checked = false;
+      setStatus(noteErrorText(response), 'error');
+    }
+    sync();
+  });
+
+  const mountFunnel = (pipelines: { id: string; name: string }[]) => {
+    const wrap = el('div', 'funnel');
+    const frow = el('div', 'frow');
+    const select = el('select');
+    select.id = 'pipeline';
+    for (const pipeline of pipelines) {
+      const option = el('option', undefined, pipeline.name);
+      option.value = pipeline.id;
+      select.append(option);
+    }
+    const label = el('label', 'sr-only', 'Pipeline');
+    label.htmlFor = 'pipeline';
+    const add = el('button', 'secondary', 'Add to lead funnel');
+    add.type = 'button';
+    const fstatus = el('p', 'fstatus');
+    fstatus.setAttribute('role', 'status');
+    fstatus.setAttribute('aria-live', 'polite');
+    frow.append(label, select, add);
+    wrap.append(frow, fstatus);
+    slot.append(wrap);
+
+    const setFunnelStatus = (text: string, tone: 'success' | 'error' | '') => {
+      fstatus.textContent = text;
+      if (tone === '') fstatus.removeAttribute('data-tone');
+      else fstatus.dataset.tone = tone;
+    };
+    let adding = false;
+    // The pipeline a success placed the person in. The button follows the select, so a pipeline chosen while the
+    // request was in flight re-enables it the moment the reply lands.
+    let placedId: string | null = null;
+    const syncAdd = () => {
+      add.disabled = adding || select.value === placedId;
+    };
+    select.addEventListener('change', () => {
+      if (fstatus.dataset.tone === 'success') setFunnelStatus('', '');
+      syncAdd();
+    });
+    add.addEventListener('click', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (adding || select.value === placedId || options.currentKey() !== options.profileKey) return;
+      const pipelineId = select.value;
+      const pipelineName = pipelines.find((p) => p.id === pipelineId)?.name ?? '';
+      adding = true;
+      syncAdd();
+      setFunnelStatus('Adding.', '');
+      const url = new URL(location.href);
+      const response = await send<FunnelResponse>({
+        kind: 'funnel',
+        payload: { source: options.source, url: url.origin + url.pathname, pipelineId },
+      });
+      adding = false;
+      // Applied only while the address bar still shows the profile the request was sent for.
+      if (closed || options.currentKey() !== options.profileKey) return;
+      if (response?.ok === true) {
+        placedId = pipelineId;
+        setFunnelStatus(`Added to ${response.pipelineName || pipelineName}.`, 'success');
+      } else {
+        setFunnelStatus(funnelErrorText(response), 'error');
+      }
+      syncAdd();
+    });
+  };
+
+  void send<PipelinesResponse>({ kind: 'pipelines' }).then((response) => {
+    // Any failure, an empty list, or a panel that closed meanwhile leaves no funnel row, silently.
+    if (closed || response?.ok !== true || !Array.isArray(response.pipelines) || response.pipelines.length === 0) return;
+    mountFunnel(response.pipelines);
   });
 
   // Focus moves into the note box only when the user is not already typing somewhere else: a late capture reply

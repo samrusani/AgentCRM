@@ -58,6 +58,7 @@ export function createPerson(ctx: ActionContext, input: unknown) {
 type PersonInput = Omit<z.output<typeof createPersonSchema>, 'linkedinUrl' | 'xUrl' | 'lifecycle' | 'phone' | 'website' | 'calendarUrl'> & {
   phone?: string | null;
   website?: string | null;
+  birthday?: string | null;
   calendarUrl?: string | null;
   linkedinUrl?: string | null;
   xUrl?: string | null;
@@ -71,8 +72,8 @@ export function createPersonIn(tx: Tx, data: PersonInput) {
   const now = tx.now();
   tx.db
     .prepare(
-      `INSERT INTO person (id, created_at, workspace_id, version, first_name, last_name, email, title, organization_id, location, linkedin_url, x_url, phone, website, calendar_url, lifecycle, tags, next_action_at, updated_at)
-       VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO person (id, created_at, workspace_id, version, first_name, last_name, email, title, organization_id, location, linkedin_url, x_url, phone, website, calendar_url, lifecycle, tags, birthday, next_action_at, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -91,6 +92,7 @@ export function createPersonIn(tx: Tx, data: PersonInput) {
       data.calendarUrl ?? null,
       data.lifecycle ?? 'lead',
       JSON.stringify(data.tags),
+      data.birthday ?? null,
       data.nextActionAt,
       now,
     );
@@ -184,7 +186,17 @@ const createOpportunitySchema = z
 
 export function createOpportunity(ctx: ActionContext, input: unknown) {
   const data = parseInput(createOpportunitySchema, input);
-  return mutate(ctx, (tx) => {
+  return mutate(ctx, (tx) => createOpportunityIn(tx, data));
+}
+
+// Parses opportunity input with the create schema's defaults (currency, status open, nulls) for callers that
+// compose createOpportunityIn inside their own transaction.
+export const parseOpportunityInput = (input: unknown) => parseInput(createOpportunitySchema, input);
+
+// The create machinery inside an open transaction: audit, stage event, record frame, stage automations, and the
+// lifecycle promotion guard (stages past the first only).
+export function createOpportunityIn(tx: Tx, data: z.output<typeof createOpportunitySchema>) {
+  {
     if (data.organizationId) assertEntityExists(tx, 'organization', data.organizationId);
     if (data.personId) assertEntityExists(tx, 'person', data.personId);
 
@@ -205,7 +217,7 @@ export function createOpportunity(ctx: ActionContext, input: unknown) {
       if (!pipelineRow) throw notFound('Pipeline');
       pipelineId = String(pipelineRow.id);
       const firstStage = tx.db
-        .prepare('SELECT id FROM stage WHERE pipeline_id = ? ORDER BY seq LIMIT 1')
+        .prepare('SELECT id FROM stage WHERE pipeline_id = ? ORDER BY seq, id LIMIT 1')
         .get(pipelineId) as Row | undefined;
       if (!firstStage) throw validationError('The pipeline has no stages.');
       stageId = String(firstStage.id);
@@ -244,7 +256,7 @@ export function createOpportunity(ctx: ActionContext, input: unknown) {
     fireStageAutomationsIn(tx, { id, name: data.name }, stageId!);
     if (data.personId) promoteForStageIn(tx, data.personId, stageId!);
     return requireOpportunity(tx.db, tx.workspaceId, id);
-  });
+  }
 }
 
 export function updateOpportunity(ctx: ActionContext, id: string, input: unknown) {

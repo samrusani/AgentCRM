@@ -46,6 +46,8 @@ export interface OverlayOptions {
   email?: string | null;
   phone?: string | null;
   website?: string | null;
+  /** The Birthday value line; absent by default so the shared overlay has no Birthday section. */
+  birthday?: string | null;
   /** Mark the whole overlay hidden (zero sized) to prove visibility decides. */
   hidden?: boolean;
 }
@@ -63,6 +65,7 @@ export function overlayHtml(options: OverlayOptions = {}): string {
   const email = options.email === undefined ? 'satya@example.com?subject=Hello&body=Hi' : options.email;
   const phone = options.phone === undefined ? '555 010 1234 (Mobile)' : options.phone;
   const website = options.website === undefined ? 'snscratchpad.com (Company)' : options.website;
+  const birthday = options.birthday ?? null;
   const hidden = options.hidden ? ' data-hidden="true"' : '';
   return `<div class="djeOverlay"${hidden}>
     <div class="djeOHead"><h2 class="djeOT">Contact info</h2><button aria-label="Dismiss"></button></div>
@@ -72,6 +75,7 @@ export function overlayHtml(options: OverlayOptions = {}): string {
       ${website === null ? '' : `<div>Website</div><div><a href="https://www.linkedin.com/safety/go?url=https%3A%2F%2Fredirect.invalid">${website}</a></div>`}
       ${phone === null ? '' : `<div>Phone</div><div>${phone}</div>`}
       ${email === null ? '' : `<div>Email</div><div><a href="mailto:${email}">${email.split('?')[0]}</a></div>`}
+      ${birthday === null ? '' : `<div>Birthday</div><div>${birthday}</div>`}
       <div>Connected</div><div>March 3, 2020</div>
     </div>
   </div>`;

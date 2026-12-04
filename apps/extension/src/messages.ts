@@ -12,6 +12,7 @@ export interface CapturePayload {
   website?: string;
   email?: string;
   phone?: string;
+  birthday?: string;
 }
 
 /** Same shape as a capture minus the extracted fields: the server only needs the source and the profile URL. */
@@ -27,10 +28,25 @@ export interface NotePayload {
   note: string;
 }
 
+/** One entry of the pipeline list the funnel select offers. */
+export interface PipelineOption {
+  id: string;
+  name: string;
+}
+
+/** Place the person this profile identity resolves to in a pipeline's first stage. */
+export interface FunnelPayload {
+  source: 'linkedin' | 'x';
+  url: string;
+  pipelineId: string;
+}
+
 export type ExtensionRequest =
   | { kind: 'capture'; payload: CapturePayload }
   | { kind: 'lookup'; payload: LookupPayload }
   | { kind: 'note'; payload: NotePayload }
+  | { kind: 'pipelines' }
+  | { kind: 'funnel'; payload: FunnelPayload }
   | { kind: 'openOptions' };
 
 export type CaptureResponse =
@@ -43,6 +59,14 @@ export type LookupResponse =
 
 export type NoteResponse =
   | { ok: true; personName: string }
+  | { ok: false; code: string; message: string };
+
+export type PipelinesResponse =
+  | { ok: true; pipelines: PipelineOption[] }
+  | { ok: false; code: string; message: string };
+
+export type FunnelResponse =
+  | { ok: true; personName: string; pipelineName: string }
   | { ok: false; code: string; message: string };
 
 export interface ExtensionSettings {

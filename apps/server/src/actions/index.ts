@@ -16,7 +16,9 @@ export * from './backblazeConnector.js';
 export * from './approvals.js';
 export {
   bearerToken,
+  captureFunnel,
   captureNote,
+  listCapturePipelines,
   capturePerson,
   generateCaptureToken,
   getCaptureSettings,

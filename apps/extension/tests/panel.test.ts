@@ -111,6 +111,16 @@ describe('capture panel', () => {
     expect(p.root.textContent).not.toContain('Jane Doe');
   });
 
+  it('lists Birthday in the created variant and in the existing variant added list', () => {
+    const withBirthday: CapturePayload = { ...sent, birthday: '03-03' };
+    const created = open(undefined, 'created', { sent: withBirthday });
+    expect(Array.from(created.root.querySelectorAll('dt')).map((n) => n.textContent)).toContain('Birthday');
+    expect(Array.from(created.root.querySelectorAll('dd')).map((n) => n.textContent)).toContain('03-03');
+    const existing = open(undefined, 'existing', { sent: withBirthday, added: ['birthday'] });
+    expect(Array.from(existing.root.querySelectorAll('dt')).map((n) => n.textContent)).toEqual(['Birthday']);
+    expect(existing.root.querySelector('dd')!.textContent).toBe('03-03');
+  });
+
   it('existing variant maps title to the headline', () => {
     const p = open(undefined, 'existing', { sent, added: ['title'] });
     expect(Array.from(p.root.querySelectorAll('dt')).map((n) => n.textContent)).toEqual(['Title']);

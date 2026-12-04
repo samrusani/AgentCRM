@@ -6,7 +6,8 @@ import { readSettings } from '../qualification/config.js';
 import { splitName } from './apifyMapping.js';
 import { type ActionContext, emitRecord, mutate, parseInput, type Tx } from './context.js';
 import { normalizePhone, normalizeWebsite, phoneMessage } from './contactFields.js';
-import { createActivityIn, createFieldClaimIn, createPersonIn } from './crud.js';
+import { createActivityIn, createFieldClaimIn, createOpportunityIn, createPersonIn, parseOpportunityInput } from './crud.js';
+import { birthdayField } from './entities.js';
 import {
   canonicalPersonLinkedinUrl,
   linkedinProfileUrlMessage,
@@ -173,6 +174,8 @@ const captureSchema = z
         message: phoneMessage.replace(/\.$/, ''),
       }),
     ),
+    // The person field's own rule; an empty string means not sent.
+    birthday: scrubbedText(birthdayField.optional().transform((value) => value ?? undefined)),
   })
   .strict();
 
@@ -242,8 +245,8 @@ function fillExisting(
   data: z.output<typeof captureSchema>,
 ): string[] {
   const row = tx.db
-    .prepare('SELECT title, location, email, phone, website, linkedin_url AS linkedinUrl, x_url AS xUrl FROM person WHERE id = ? AND workspace_id = ?')
-    .get(personId, tx.workspaceId) as { title: string | null; location: string | null; email: string | null; phone: string | null; website: string | null; linkedinUrl: string | null; xUrl: string | null };
+    .prepare('SELECT title, location, email, phone, website, birthday, linkedin_url AS linkedinUrl, x_url AS xUrl FROM person WHERE id = ? AND workspace_id = ?')
+    .get(personId, tx.workspaceId) as { title: string | null; location: string | null; email: string | null; phone: string | null; website: string | null; birthday: string | null; linkedinUrl: string | null; xUrl: string | null };
   const hasClaim = (field: string): boolean =>
     tx.db
       .prepare(`SELECT 1 FROM field_claim WHERE workspace_id = ? AND entity_type = 'person' AND entity_id = ? AND field = ? LIMIT 1`)
@@ -267,6 +270,7 @@ function fillExisting(
     { key: 'website', field: 'website', value: data.website, column: 'website', columnEmpty: emptyColumn(row.website) },
     { key: 'company', field: 'company', value: data.company, column: null, columnEmpty: true },
     { key: 'phone', field: 'phone', value: data.phone, column: 'phone', columnEmpty: emptyColumn(row.phone) },
+    { key: 'birthday', field: 'birthday', value: data.birthday, column: 'birthday', columnEmpty: emptyColumn(row.birthday) },
     {
       key: 'profileUrl',
       field: urlField,
@@ -342,6 +346,7 @@ export function capturePerson(ctx: ActionContext, input: unknown): CaptureResult
       location: data.location ?? null,
       phone: data.phone ?? null,
       website: data.website ?? null,
+      birthday: data.birthday ?? null,
       ...(data.source === 'linkedin' ? { linkedinUrl: canonical } : { xUrl: canonical }),
       tags: ['captured', data.source],
       nextActionAt: null,
@@ -356,6 +361,7 @@ export function capturePerson(ctx: ActionContext, input: unknown): CaptureResult
       ['email', data.email],
       ['website', data.website],
       ['phone', data.phone],
+      ['birthday', data.birthday],
       [data.source === 'linkedin' ? 'linkedinUrl' : 'xUrl', canonical],
     ];
     for (const [field, value] of claims) {
@@ -429,4 +435,69 @@ export function captureNote(ctx: ActionContext, input: unknown): CaptureNoteResu
     tx.audit('capture.note', 'person', existing.id, { length: data.note.length });
     return { ok: true, person: { name: summarize(tx, existing.id).name } };
   });
+}
+
+// Place a person in a pipeline from the capture panel.
+const funnelSchema = z
+  .object({
+    source: z.enum(['linkedin', 'x']),
+    url: scrubbedText(z.string().trim().min(1).max(500)),
+    pipelineId: z.string().trim().min(1).max(100),
+  })
+  .strict();
+
+export interface CaptureFunnelResult {
+  ok: true;
+  person: { name: string };
+  pipeline: { name: string };
+}
+
+const pipelineGoneMessage = 'This pipeline no longer exists. Close the panel and open it again.';
+
+// Creates one deal for the person the profile resolves to, in the pipeline's first stage, through the standard
+// opportunity create machinery inside this one transaction. An open deal in the same pipeline refuses the request.
+export function captureFunnel(ctx: ActionContext, input: unknown): CaptureFunnelResult {
+  const data = parseInput(funnelSchema, input);
+  const canonical = canonicalize(data.source, data.url);
+  return mutate(ctx, (tx): CaptureFunnelResult => {
+    const existing = findExistingPerson(tx, data.source, canonical, undefined);
+    if (!existing) throw new AppError('not_found', 'No one in the CRM matches this profile. Capture it first.');
+    const pipeline = tx.db
+      .prepare('SELECT id, name FROM pipeline WHERE workspace_id = ? AND id = ?')
+      .get(tx.workspaceId, data.pipelineId) as { id: string; name: string } | undefined;
+    const first = pipeline
+      ? (tx.db.prepare('SELECT id FROM stage WHERE pipeline_id = ? ORDER BY seq, id LIMIT 1').get(pipeline.id) as { id: string } | undefined)
+      : undefined;
+    if (!pipeline || !first) throw new AppError('not_found', pipelineGoneMessage);
+    const open = tx.db
+      .prepare("SELECT 1 FROM opportunity WHERE workspace_id = ? AND pipeline_id = ? AND person_id = ? AND status = 'open' LIMIT 1")
+      .get(tx.workspaceId, pipeline.id, existing.id);
+    if (open) throw new AppError('already_in_funnel', 'Already in this funnel.');
+    const row = tx.db
+      .prepare('SELECT first_name AS first, last_name AS last, organization_id AS organizationId FROM person WHERE id = ? AND workspace_id = ?')
+      .get(existing.id, tx.workspaceId) as { first: string; last: string | null; organizationId: string | null };
+    const name = personName(row.first, row.last ?? '');
+    createOpportunityIn(
+      tx,
+      parseOpportunityInput({
+        name: name.slice(0, 200),
+        pipelineId: pipeline.id,
+        stageId: first.id,
+        personId: existing.id,
+        organizationId: row.organizationId,
+      }),
+    );
+    tx.audit('capture.funnel', 'person', existing.id, { pipelineId: pipeline.id });
+    return { ok: true, person: { name }, pipeline: { name: pipeline.name } };
+  });
+}
+
+// Every pipeline with at least one stage, in the order the app lists them. Ids and names only. Read only.
+export function listCapturePipelines(ctx: Pick<ActionContext, 'db' | 'workspaceId'>): { pipelines: { id: string; name: string }[] } {
+  const rows = ctx.db
+    .prepare(
+      'SELECT p.id, p.name FROM pipeline p WHERE p.workspace_id = ? AND EXISTS (SELECT 1 FROM stage s WHERE s.pipeline_id = p.id) ORDER BY p.created_at, p.id',
+    )
+    .all(ctx.workspaceId) as { id: string; name: string }[];
+  return { pipelines: rows.map((row) => ({ id: row.id, name: row.name })) };
 }

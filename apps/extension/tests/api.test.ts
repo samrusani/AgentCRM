@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isLoopbackAddress, normalizeBaseUrl, sendCapture, sendNote, verifyConnection } from '../src/api';
+import { isLoopbackAddress, normalizeBaseUrl, sendCapture, sendFunnel, sendNote, sendPipelines, verifyConnection } from '../src/api';
 import type { CapturePayload } from '../src/messages';
 
 const payload: CapturePayload = { source: 'linkedin', url: 'https://www.linkedin.com/in/jane-doe', name: 'Jane Doe' };
@@ -155,5 +155,57 @@ describe('sendNote', () => {
     expect(await sendNote({ token: 'cap_secret' }, note, down)).toMatchObject({ ok: false, code: 'network' });
     const garbled = vi.fn().mockResolvedValue(new Response('nope', { status: 201 }));
     expect(await sendNote({ token: 'cap_x' }, note, garbled)).toMatchObject({ ok: false, code: 'http' });
+  });
+});
+
+describe('sendPipelines', () => {
+  it('is unconfigured without a token and never calls fetch', async () => {
+    const fetchImpl = vi.fn();
+    expect(await sendPipelines({ token: ' ' }, fetchImpl)).toMatchObject({ ok: false, code: 'unconfigured' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('GETs the list with the bearer token and keeps only id and name strings', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(json(200, { pipelines: [{ id: 'p1', name: 'Sales', extra: 1 }, { id: 2, name: 'Bad' }, null] }));
+    expect(await sendPipelines({ baseUrl: 'http://localhost:4720/', token: 'cap_abc' }, fetchImpl)).toEqual({ ok: true, pipelines: [{ id: 'p1', name: 'Sales' }] });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe('http://localhost:4720/api/capture/pipelines');
+    expect(init.method).toBe('GET');
+    expect(init.headers).toEqual({ Authorization: 'Bearer cap_abc' });
+    expect(init.body).toBeUndefined();
+  });
+
+  it('maps errors, a network failure, and an unreadable reply', async () => {
+    const unauthorized = vi.fn().mockResolvedValue(json(401, { error: { code: 'unauthorized', message: 'No.' } }));
+    expect(await sendPipelines({ token: 'cap_x' }, unauthorized)).toEqual({ ok: false, code: 'unauthorized', message: 'No.' });
+    expect(await sendPipelines({ token: 'cap_x' }, vi.fn().mockRejectedValue(new Error('down')))).toMatchObject({ ok: false, code: 'network' });
+    expect(await sendPipelines({ token: 'cap_x' }, vi.fn().mockResolvedValue(json(200, { nope: true })))).toMatchObject({ ok: false, code: 'http' });
+  });
+});
+
+describe('sendFunnel', () => {
+  const funnel = { source: 'linkedin' as const, url: 'https://www.linkedin.com/in/jane-doe', pipelineId: 'pl1' };
+
+  it('is unconfigured without a token and never calls fetch', async () => {
+    const fetchImpl = vi.fn();
+    expect(await sendFunnel({ token: '' }, funnel, fetchImpl)).toMatchObject({ ok: false, code: 'unconfigured' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('posts exactly the three fields and maps the names', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(json(201, { ok: true, person: { name: 'Jane Doe' }, pipeline: { name: 'Sales' } }));
+    const result = await sendFunnel({ baseUrl: 'http://localhost:4720', token: 'cap_abc' }, { ...funnel, extra: 'x' } as never, fetchImpl);
+    expect(result).toEqual({ ok: true, personName: 'Jane Doe', pipelineName: 'Sales' });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe('http://localhost:4720/api/capture/funnel');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer cap_abc', 'Content-Type': 'application/json' });
+    expect(JSON.parse(init.body)).toEqual(funnel);
+  });
+
+  it('keeps the server code and sentence for 409 and 404, and maps network failures', async () => {
+    const conflict = vi.fn().mockResolvedValue(json(409, { error: { code: 'already_in_funnel', message: 'Already in this funnel.' } }));
+    expect(await sendFunnel({ token: 'cap_x' }, funnel, conflict)).toEqual({ ok: false, code: 'already_in_funnel', message: 'Already in this funnel.' });
+    expect(await sendFunnel({ token: 'cap_x' }, funnel, vi.fn().mockRejectedValue(new Error('down')))).toMatchObject({ ok: false, code: 'network' });
+    expect(await sendFunnel({ token: 'cap_x' }, funnel, vi.fn().mockResolvedValue(new Response('nope', { status: 201 })))).toMatchObject({ ok: false, code: 'http' });
   });
 });

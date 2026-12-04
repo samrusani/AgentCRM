@@ -185,3 +185,62 @@ describe('textLines', () => {
     expect(textLines(el)).toEqual(['Chairman and CEO', 'Redmond', 'ab', 'last']);
   });
 });
+
+describe('birthday from the overlay', () => {
+  const birthdayOf = (value: string | null) => parseContactInfo(withOverlay(overlayHtml({ birthday: value })), url).birthday;
+
+  it('maps a full month name and day to MM-DD, zero padded', () => {
+    expect(birthdayOf('March 3')).toBe('03-03');
+    expect(birthdayOf('December 25')).toBe('12-25');
+    expect(birthdayOf('september 9')).toBe('09-09');
+  });
+
+  it('accepts three letter months, case insensitively', () => {
+    expect(birthdayOf('Mar 3')).toBe('03-03');
+    expect(birthdayOf('DEC 25')).toBe('12-25');
+    expect(birthdayOf('Sep 9')).toBe('09-09');
+  });
+
+  it('keeps a year before or after the month and day as YYYY-MM-DD', () => {
+    expect(birthdayOf('March 3, 1985')).toBe('1985-03-03');
+    expect(birthdayOf('Mar 3 1985')).toBe('1985-03-03');
+    expect(birthdayOf('1985 March 3')).toBe('1985-03-03');
+  });
+
+  it('drops impossible days and day zero', () => {
+    for (const value of ['February 30', 'April 31', 'June 31', 'March 32', 'March 0', 'Nov 31']) expect(birthdayOf(value)).toBeUndefined();
+  });
+
+  it('allows February 29 without a year, and with a year only in a leap year', () => {
+    expect(birthdayOf('February 29')).toBe('02-29');
+    expect(birthdayOf('February 29, 2024')).toBe('2024-02-29');
+    expect(birthdayOf('February 29, 2000')).toBe('2000-02-29');
+    expect(birthdayOf('February 29, 2023')).toBeUndefined();
+    expect(birthdayOf('February 29, 1900')).toBeUndefined();
+  });
+
+  it('drops non English months, junk, and two years', () => {
+    for (const value of ['3 mars', 'März 3', '3 de marzo', 'Marzo 3', 'March', '3', 'Birthday', 'March 3, 1985, 1986', '1985 March 3 1986']) {
+      expect(birthdayOf(value)).toBeUndefined();
+    }
+  });
+
+  it('drops a missing value line, including a label that is followed by another label', () => {
+    expect(birthdayOf(null)).toBeUndefined();
+    const doc = withOverlay(overlayHtml().replace('<div>Connected</div>', '<div>Birthday</div><div>Connected</div>'));
+    expect(parseContactInfo(doc, url)).not.toHaveProperty('birthday');
+  });
+
+  it('a bad birthday never costs the other fields', () => {
+    expect(parseContactInfo(withOverlay(overlayHtml({ birthday: 'February 30' })), url)).toEqual({
+      email: 'satya@example.com',
+      phone: '555 010 1234',
+      website: 'https://snscratchpad.com',
+    });
+  });
+
+  it('flows into the profile, and is absent without it', () => {
+    expect(extractLinkedinProfile(withOverlay(overlayHtml({ birthday: 'Mar 3' })), url).birthday).toBe('03-03');
+    expect(extractLinkedinProfile(withOverlay(overlayHtml()), url)).not.toHaveProperty('birthday');
+  });
+});

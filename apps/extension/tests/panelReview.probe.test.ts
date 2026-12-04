@@ -31,9 +31,13 @@ const type = (box: HTMLTextAreaElement, value: string) => {
   box.dispatchEvent(new Event('input', { bubbles: true }));
 };
 
+// The panel's open-time pipeline read is its own request; these probes count the note and lookup traffic only.
+const withoutPipelines = (inner: (m: any) => unknown) => async (m: any) =>
+  m.kind === 'pipelines' ? { ok: false, code: 'network', message: 'x' } : inner(m);
+
 function direct(reply: (m: any) => unknown = () => ({ ok: true, personName: 'Jane' }), extra: Record<string, unknown> = {}) {
   const sendMessage = vi.fn(async (m: any) => reply(m));
-  vi.stubGlobal('chrome', { runtime: { sendMessage, id: 'ext' } });
+  vi.stubGlobal('chrome', { runtime: { sendMessage: withoutPipelines(sendMessage), id: 'ext' } });
   let key: string | null = 'jane';
   const handle = openPanel({ variant: 'existing', source: 'linkedin', profileKey: 'jane', currentKey: () => key, ...extra } as any);
   const root = rootOf.get(handle.host)!;
@@ -146,7 +150,7 @@ describe('4. panel security', () => {
 describe('5. panel behavior', () => {
   it('KILLS: created variant skips undefined, empty and non-string values; no empty rows', () => {
     const sendMessage = vi.fn();
-    vi.stubGlobal('chrome', { runtime: { sendMessage, id: 'ext' } });
+    vi.stubGlobal('chrome', { runtime: { sendMessage: withoutPipelines(sendMessage), id: 'ext' } });
     const h = openPanel({
       variant: 'created',
       sent: { source: 'linkedin', url: 'https://x', name: 'Jane', headline: '', company: undefined, location: undefined, email: undefined, phone: 5, website: null } as any,
@@ -294,7 +298,7 @@ async function boot(reply: (m: any) => unknown, html = PAGE, path = '/in/jane') 
   document.documentElement.innerHTML = html;
   history.pushState({}, '', path);
   const sendMessage = vi.fn(async (m: any) => reply(m));
-  vi.stubGlobal('chrome', { runtime: { sendMessage, id: 'ext' } });
+  vi.stubGlobal('chrome', { runtime: { sendMessage: withoutPipelines(sendMessage), id: 'ext' } });
   await import('../src/content/linkedin');
   await vi.advanceTimersByTimeAsync(0);
   return sendMessage;
@@ -450,7 +454,7 @@ describe('4/6. chip integration', () => {
     expect(b.title).toBe('In CRM. Add a note');
   });
 
-  it('KILLS: the lookup request on mount is the only message; opening the panel sends nothing', async () => {
+  it('KILLS: the lookup request on mount is the only message; opening the panel sends nothing else', async () => {
     const sm = await boot(lookupReply(true));
     const before = sm.mock.calls.length;
     chipButton().click();
